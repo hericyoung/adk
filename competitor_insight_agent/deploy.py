@@ -3,14 +3,14 @@ Description: file content
 Author: Heric Young
 Date: 2025-11-30 01:56:15
 LastEditors: Heric Young
-LastEditTime: 2025-11-30 02:09:36
+LastEditTime: 2025-11-30 13:17:26
 '''
 import vertexai
 from . import agent # modify this if your agent is not in agent.py
 
-# TODO: Fill in these values for your project
+
 PROJECT_ID = "gen-lang-client-0036960077"
-LOCATION = "us-central1"  # For other options, see https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/overview#supported-regions
+LOCATION = "us-central1"
 STAGING_BUCKET = "gs://kaggle_4_hericyoung"
 
 # Initialize the Vertex AI SDK

@@ -3,7 +3,7 @@ Description: file content
 Author: Heric Young
 Date: 2025-11-25 21:28:57
 LastEditors: Heric Young
-LastEditTime: 2025-11-30 03:00:39
+LastEditTime: 2025-11-30 13:14:57
 '''
 from google.adk.agents import Agent,LoopAgent,LlmAgent,SequentialAgent
 from google.adk.models.google_llm import Gemini
@@ -18,8 +18,6 @@ MODEL_GEMINI_2_5_FLASH = "gemini-2.5-flash"
 
 MODEL_GEMINI_2_5_PRO = "gemini-2.5-pro"
 
-AGENT_MODEL = MODEL_GEMINI_2_5_PRO
-
 retry_config=types.HttpRetryOptions(
     attempts=5,  # Maximum retry attempts
     exp_base=7,  # Delay multiplier
@@ -27,11 +25,11 @@ retry_config=types.HttpRetryOptions(
     http_status_codes=[429, 500, 503, 504] # Retry on these HTTP errors
 )
 
-# 1. 侦查员 (Scout Agent) - 核心能力：Google Search Grounding
+# 1. Scout Agent uses Google Search to find the latest business updates about a specified company.
 scout_agent = LlmAgent(
     name="scout_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     description="Agent to research latest business updates about a company using Google Search.",
@@ -54,11 +52,11 @@ scout_agent = LlmAgent(
 
 
 
-# 2. 分析师 (Analyst Agent) - 核心能力：逻辑推理 & 结构化提取
+# 2. Analyst Agent - Core capabilities: Logical reasoning & structured extraction
 analyst_agent = LlmAgent(
     name="analyst_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     description="Agent to analyze gathered business intelligence and extract key competitive insights.",
@@ -76,10 +74,13 @@ analyst_agent = LlmAgent(
     output_key="analysis_result"
 )
 
+# 3. Analysis Result Refinement Loop - Core capabilities: Critique & refinement
+
+# 3.1 Critic Agent - Core capabilities: Critique generation
 critic_agent = LlmAgent(
     name="critic_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     description="Agent to critique and improve the analysis results.",
@@ -98,18 +99,17 @@ critic_agent = LlmAgent(
     output_key="critique"
 )
 
-# FIXME
 # This is the function that the RefinerAgent will call to exit the loop.
 def exit_loop():
     """Call this function ONLY when the critique is 'APPROVED', indicating the Analysis Results is finished and no more changes are needed."""
     return {"status": "approved", "message": "Analysis Results approved. Exiting refinement loop."}
 
 
-# This agent refines the story based on critique OR calls the exit_loop function.
+# 3.2 Refiner Agent - Core capabilities: Refinement based on critique
 refiner_agent = Agent(
     name="refiner_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     instruction="""You are a Analysis Results refiner. You have a Analysis Results draft and critique.
@@ -120,10 +120,10 @@ refiner_agent = Agent(
     Your task is to analyze the critique.
     - IF the critique is EXACTLY "APPROVED", you MUST call the `exit_loop` function and nothing else.
     - OTHERWISE, rewrite the analysis_result draft to fully incorporate the feedback from the critique.""",
-    output_key="analysis_result",  # It overwrites the story with the new, refined version.
+    output_key="analysis_result", 
     tools=[
         FunctionTool(exit_loop)
-    ],  # The tool is now correctly initialized with the function reference.
+    ],
 )
 
 
@@ -134,11 +134,13 @@ analysis_result_refinement_loop = LoopAgent(
     max_iterations=2,  # Prevents infinite loops
 )
 
+# 4. Report Agents
 
+# 4.1 Markdown Report Agent - Core capabilities: markdown report generation （When the html report deployment fails）
 markdown_report_agent = LlmAgent(
     name="markdown_report_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     description="Agent to write structured markdown reports based on analysis results.",
@@ -157,11 +159,12 @@ markdown_report_agent = LlmAgent(
     )
 )
 
-# 3. 汇报员 (Reporter Agent) - 核心能力：html报告生成，并使用edge_one_pages_mcp部署，返回可访问链接
+# 4.2 Reporter Agent - Core capabilities: HTML report generation and deployment using edge_one_pages_mcp, returning an accessible link
+
 report_agent = LlmAgent(
     name="report_agent",
     model=Gemini(
-        model=AGENT_MODEL,
+        model=MODEL_GEMINI_2_5_PRO,
         retry_options=retry_config
     ),
     description="Agent to write structured html reports based on analysis results.",
@@ -182,17 +185,19 @@ report_agent = LlmAgent(
     tools=[edge_one_pages_mcp,AgentTool(agent=markdown_report_agent)] # Use the MCP tool for deployment
 )
 
-
+# The main workflow agent that ties all sub-agents together
 competitor_insight_agent_workflow = SequentialAgent(
     name="competitor_insight_agent_workflow",
     sub_agents=[scout_agent, analyst_agent, analysis_result_refinement_loop,report_agent],
 )
 
+# For auto-saving session to memory after each agent execution
 async def auto_save_session_to_memory_callback(callback_context):
     await callback_context._invocation_context.memory_service.add_session_to_memory(
         callback_context._invocation_context.session)
 
 # For ADK tools compatibility, the root agent must be named `root_agent`
+# The root agent that users will interact with
 root_agent = LlmAgent(
         name="competitor_insight_agent", # Give it a new version name
         model=Gemini(
@@ -204,7 +209,7 @@ root_agent = LlmAgent(
                     "If the user input is a greeting, casual chat, or general question, please respond politely and remind the user to input the company name they want to analyze."
                     "Use the 'competitor_insight_agent_workflow' sub-agents ONLY for specific competitor insight requests (e.g., 'insight on Company X'). "
                     "You have specialized sub-agents: "
-                    "1. 'competitor_insight_agent_workflow': Handles all competitor insight tasks. ",
+                    "'competitor_insight_agent_workflow': Handles all competitor insight tasks. ",
         sub_agents=[competitor_insight_agent_workflow],
         tools=[PreloadMemoryTool()],
         after_agent_callback=auto_save_session_to_memory_callback
